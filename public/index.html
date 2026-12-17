@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mathpad</title>
+<meta name="claude:search" content="A quick math scratchpad: type Markdown with LaTeX on the left and see it rendered instantly on the right. Drafts are listed in a sidebar, searchable and saved automatically. Tab snippets like fr, sum or @a expand into LaTeX; equations, theorems and sections can be labelled and cross-referenced with numbering. Resembles a lightweight Overleaf, Obsidian or a math notebook.">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+ <button id="side" aria-label="Toggle drafts list" title="Drafts (Alt+B)">☰</button>
+ <h1><b>x</b>Mathpad</h1>
+ <span id="status" class="warn">Loading…</span>
+ <span id="tabs"><button id="tEd">Edit</button><button id="tPv">Preview</button></span>
+ <button id="hb" title="Snippets and shortcuts">Snippets</button>
+ <button id="nw" class="pri" title="New draft (Alt+N)">+ New</button>
+ <claude-header></claude-header>
+</header>
+<main id="m" data-view="ed">
+ <aside>
+  <div class="top"><input id="q" type="search" placeholder="Search drafts" aria-label="Search drafts"></div>
+  <ul id="list"></ul>
+  <div class="foot"><button id="ex" title="Download all drafts as a JSON file">Export</button><label class="btn" title="Merge drafts from an exported file">Import<input id="im" type="file" accept=".json,application/json" hidden></label></div>
+ </aside>
+ <section class="pane" id="edp">
+  <div class="bar"><span class="sp" id="meta">Markdown + $LaTeX$ · <span class="kbd">Tab</span> expands snippets</span>
+   <button id="cp" title="Copy source">Copy</button><button id="dl" class="del" title="Delete draft">Delete</button></div>
+  <textarea id="ed" spellcheck="false" aria-label="Draft source" placeholder="Start typing… e.g. $e^{i\pi}+1=0$"></textarea>
+  <ul id="ac" hidden role="listbox" aria-label="Labels"></ul>
+ </section>
+ <section class="pane" id="prevp">
+  <div class="bar"><span class="sp">Preview <span id="warn"></span></span><button id="cph" title="Copy rendered HTML">Copy HTML</button></div>
+  <div id="pv"></div>
+ </section>
+</main>
+<div id="pop" hidden></div>
+<div id="help" hidden role="dialog" aria-label="Snippets">
+ <div style="display:flex;align-items:start;gap:8px"><div style="flex:1"><h2>Snippets</h2><p>Type the trigger, press <span class="kbd">Tab</span>. Press <span class="kbd">Tab</span> again to jump to the next empty <code>{}</code> or out of the braces.</p></div><button id="hx" aria-label="Close">✕</button></div>
+ <div class="g" id="sg"></div>
+ <h3>Greek: @ + letter</h3><div class="g" id="gg"></div>
+ <h3>Keys</h3>
+ <div class="g">
+  <div><span class="kbd">Ctrl M</span> inline $…$</div><div><span class="kbd">Ctrl ⇧ M</span> display $$…$$</div>
+  <div><span class="kbd">Alt N</span> new draft</div><div><span class="kbd">Alt B</span> drafts list</div>
+ </div>
+ <h3>Labels and references</h3>
+ <p style="margin-top:2px">Write <code>\label{eq:x}</code> in a display equation to number it, then <code>\eqref{eq:x}</code> → (1), <code>\ref{eq:x}</code> → 1, <code>\autoref{eq:x}</code> → Equation (1). <code>equation</code> and <code>align</code> number every row (skip one with <code>\nonumber</code>); starred ones and <code>$$</code> only when labelled. Also <code>\begin{theorem}[Name]\label{thm:x} … \end{theorem}</code> (lemma, proposition, corollary, definition, remark, example, claim, proof) and <code>## Section \label{sec:x}</code>. Typing <code>\ref{</code> suggests labels; click a reference to jump, hover to preview.</p>
+ <p>Snippets: <span class="kbd">lab</span> <span class="kbd">eqr</span> <span class="kbd">rf</span> <span class="kbd">eq</span> <span class="kbd">thm</span> <span class="kbd">lem</span> <span class="kbd">defn</span> <span class="kbd">prf</span></p>
+ <h3>Built-in macros</h3><div class="g" id="mg"></div>
+ <p>Your own <code>\newcommand</code> in a draft works for the rest of that draft.</p>
+</div>
+
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/marked.min.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
