@@ -8,8 +8,8 @@ A quick math scratchpad: type Markdown with LaTeX on the left, see it rendered i
 
 - **Instant preview** with KaTeX: `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, `equation`, `align`, `gather`, `alignat`.
   Dollar amounts like `$5 and $6` stay text.
-- **Drafts** in a searchable sidebar, saved automatically in the browser. Export / Import moves them between
-  devices as a JSON file.
+- **Drafts** in a searchable sidebar, saved automatically in the browser, and **synced across devices**
+  through a secret GitHub Gist (optional). Export / Import also moves them as a JSON file.
 - **Labels and references**, numbered like LaTeX:
   - `equation` / `align` number every row (`\nonumber` skips one); `$$`, `\[…\]` and starred environments
     are numbered only when they carry a `\label`; `\tag{…}` is respected.
@@ -51,7 +51,20 @@ node scripts/check.mjs       # render checks
 Publishing is `git push` to `main`: the workflow runs the checks, stamps asset URLs with the commit
 (`?v=<sha>`) and deploys to Pages.
 
-## Storage
+## Storage and sync
 
-Drafts live in the browser's `localStorage` (key `mathpad.v1`), per browser and device. When the page runs
-as a claude.ai artifact it also syncs them to the artifact's per-user database.
+Drafts live in the browser's `localStorage` (key `mathpad.v1`).
+
+**Sync** (button in the header): create a [GitHub token with only the `gist` scope](https://github.com/settings/tokens/new?scopes=gist&description=Mathpad%20sync)
+and paste it on each device. Mathpad finds (or creates) a secret gist holding `mathpad-drafts.json` and
+merges with it when the page opens, a few seconds after you stop typing, when the tab regains focus and
+every two minutes while visible. The token stays in that browser (`mathpad.sync`).
+
+Merge rules (tested in `scripts/check.mjs`):
+- the newest edit of a draft wins;
+- deleting a draft leaves a dated tombstone, so it disappears everywhere; editing it later on another device
+  brings it back; tombstones are dropped after 90 days;
+- a draft edited on two devices since the last sync keeps both: the gist's version stays in place and the
+  local one is saved as a separate draft marked *conflict copy*.
+
+When the page runs as a claude.ai artifact, it syncs to the artifact's per-user database instead.

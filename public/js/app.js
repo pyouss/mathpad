@@ -135,9 +135,9 @@ function render(){
 let raf=0;const schedule=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})};
 
 /* ---------- store ---------- */
-let notes={},dels=[],active=null,col=null,uid=null,db=null,synced=false;
-function loadLocal(){try{const o=JSON.parse(localStorage.getItem(LS)||'{}');notes=o.notes||{};dels=o.dels||[];active=o.active||null}catch{notes={}}}
-let lsT=0;function saveLocal(){clearTimeout(lsT);lsT=setTimeout(()=>{try{localStorage.setItem(LS,JSON.stringify({notes,dels,active}))}catch{}},200)}
+let notes={},dels=[],tomb={},active=null,col=null,uid=null,db=null,synced=false;
+function loadLocal(){try{const o=JSON.parse(localStorage.getItem(LS)||'{}');notes=o.notes||{};dels=o.dels||[];tomb=o.tomb||{};active=o.active||null}catch{notes={}}}
+let lsT=0;function saveLocal(){clearTimeout(lsT);lsT=setTimeout(()=>{try{localStorage.setItem(LS,JSON.stringify({notes,dels,tomb,active}))}catch{}},200)}
 const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const SAMPLE=`# Welcome to Mathpad
 
@@ -184,7 +184,7 @@ function when(ts){const d=new Date(ts),n=new Date();if(d.toDateString()===n.toDa
 function drawList(){
  const q=$('q').value.trim().toLowerCase();
  const ids=Object.keys(notes).filter(i=>!q||notes[i].text.toLowerCase().includes(q)).sort((a,b)=>notes[b].updated-notes[a].updated);
- list.innerHTML=ids.length?ids.map(i=>`<li data-id="${esc(i)}" class="${i===active?'on':''}"><div class="t">${esc(titleOf(notes[i].text))}</div><div class="d">${esc(when(notes[i].updated))}${notes[i].sample?' · sample':''}</div></li>`).join(''):`<li class="empty">${q?'No match':'No drafts yet'}</li>`;
+ list.innerHTML=ids.length?ids.map(i=>`<li data-id="${esc(i)}" class="${i===active?'on':''}"><div class="t">${esc(titleOf(notes[i].text))}</div><div class="d">${esc(when(notes[i].updated))}${notes[i].sample?' · sample':''}${notes[i].conflict?' · conflict copy':''}</div></li>`).join(''):`<li class="empty">${q?'No match':'No drafts yet'}</li>`;
 }
 function open(id){
  if(!notes[id])return;active=id;ed.value=notes[id].text;ed.scrollTop=0;pv.scrollTop=0;
@@ -209,15 +209,15 @@ async function pushDels(){
  if(!col)return;for(const id of [...dels]){try{await db.doc('data/users/'+uid+'/'+id).delete();dels=dels.filter(x=>x!==id);saveLocal()}catch{}}
 }
 function del(id){
- const wasSample=notes[id]?.sample;delete notes[id];if(!wasSample){dels.push(id);pushDels()}
+ const wasSample=notes[id]?.sample;delete notes[id];if(!wasSample){dels.push(id);tomb[id]=Date.now();pushDels();syncSoon(800)}
  const rest=Object.keys(notes).sort((a,b)=>notes[b].updated-notes[a].updated);
  if(rest.length)open(rest[0]);else{active=null;ed.value='';render();drawList();saveLocal()}
 }
 
 ed.addEventListener('input',()=>{
  if(!active){const id=nid();notes[id]={text:'',updated:Date.now()};active=id}
- const n=notes[active];n.text=ed.value;n.updated=Date.now();n.dirty=true;delete n.sample;
- schedule();saveLocal();queue(active);drawListSoon();
+ const n=notes[active];n.text=ed.value;n.updated=Date.now();n.dirty=true;delete n.sample;delete n.conflict;
+ schedule();saveLocal();queue(active);drawListSoon();syncSoon(3000);
 });
 let dlT=0;const drawListSoon=()=>{clearTimeout(dlT);dlT=setTimeout(drawList,400)};
 
@@ -307,7 +307,7 @@ const help=$('help');$('hb').onclick=()=>{help.hidden=!help.hidden};$('hx').oncl
 addEventListener('keydown',e=>{
  if(e.altKey&&e.key.toLowerCase()==='n'){e.preventDefault();newNote()}
  if(e.altKey&&e.key.toLowerCase()==='b'){e.preventDefault();$('side').click()}
- if(e.key==='Escape'){help.hidden=true;m.classList.remove('drawer')}
+ if(e.key==='Escape'){help.hidden=true;$('syncp').hidden=true;m.classList.remove('drawer')}
 });
 function drawHelp(){
  if(typeof katex==='undefined')return;
@@ -331,13 +331,139 @@ $('im').onchange=async e=>{
   let n=0;
   for(const [id,r] of Object.entries(inc)){
    if(typeof r?.text!=='string')continue;const l=notes[id];
-   if(!l||l.sample||(r.updated||0)>(l.updated||0)){notes[id]={text:r.text,updated:r.updated||Date.now(),dirty:true};dels=dels.filter(x=>x!==id);queue(id);n++}
+   if(!l||l.sample||(r.updated||0)>(l.updated||0)){notes[id]={text:r.text,updated:r.updated||Date.now(),dirty:true};dels=dels.filter(x=>x!==id);delete tomb[id];queue(id);n++}
   }
   for(const id of Object.keys(notes))if(notes[id].sample&&n)delete notes[id];
   saveLocal();drawList();if(!notes[active])open(Object.keys(notes)[0]);else open(active);
-  setStatus('Imported '+n+' draft'+(n===1?'':'s'),true);
+  setStatus('Imported '+n+' draft'+(n===1?'':'s'),true);syncSoon(500);
  }catch{setStatus('Import failed: not a Mathpad export',false)}
 };
+
+/* ---------- GitHub Gist sync ----------
+   Every linked device merges its drafts with one secret gist: newest edit of a draft wins, deletions are
+   kept as dated tombstones, and a draft changed on two devices since the last sync keeps both versions. */
+const SK='mathpad.sync',GF='mathpad-drafts.json',TOMB_DAYS=90;
+const readSync=()=>{try{return JSON.parse(localStorage.getItem(SK))||null}catch{return null}};
+const writeSync=s=>{try{s?localStorage.setItem(SK,JSON.stringify(s)):localStorage.removeItem(SK)}catch{}};
+let sync={st:'idle',at:0,err:''},syncing=null,syncAgain=false,syT=0;
+const syncSoon=ms=>{if(!readSync())return;clearTimeout(syT);syT=setTimeout(syncNow,ms)};
+async function gh(path,token,o={}){
+ const r=await fetch('https://api.github.com'+path,{...o,headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',Authorization:'Bearer '+token,...(o.body?{'Content-Type':'application/json'}:{})}});
+ if(!r.ok)throw new Error(r.status===401?'token refused by GitHub':r.status===404?'gist not found (deleted, or token lacks the gist scope)':r.status===403||r.status===429?'GitHub refused the request (rate limit or token scope)':'GitHub error '+r.status);
+ return r.status===204?null:r.json();
+}
+async function gistRead(c){
+ const g=await gh('/gists/'+c.gistId,c.token);const f=g.files&&g.files[GF];if(!f)return {notes:{},deleted:{}};
+ let t=f.content;if(f.truncated){const r=await fetch(f.raw_url);if(!r.ok)throw new Error('could not read the gist file');t=await r.text()}
+ let o={};try{o=JSON.parse(t||'{}')}catch{throw new Error('the gist file is not valid JSON')}
+ const notes={};for(const [id,n] of Object.entries(o.notes||{}))if(n&&typeof n.text==='string')notes[id]={text:n.text,updated:+n.updated||0,...(n.conflict?{conflict:1}:{})};
+ return {notes,deleted:o.deleted&&typeof o.deleted==='object'?o.deleted:{}};
+}
+const gistBody=d=>({files:{[GF]:{content:JSON.stringify({app:'mathpad',version:1,notes:d.notes,deleted:d.deleted},null,1)}}});
+const canon=v=>v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v);
+function mergeDrafts(remote,local,ltomb,base){
+ const out={notes:{},deleted:{...remote.deleted}};let conflicts=0;
+ for(const [id,ts] of Object.entries(ltomb))out.deleted[id]=Math.max(out.deleted[id]||0,ts);
+ const ids=new Set([...Object.keys(remote.notes),...Object.keys(local)]);
+ for(const id of ids){
+  const r=remote.notes[id],l=local[id];let w;
+  if(r&&l){
+   const b=base[id]||0;
+   if(r.text===l.text)w={text:l.text,updated:Math.max(r.updated,l.updated),conflict:r.conflict&&l.conflict};
+   else if(b&&l.updated>b&&r.updated>b){
+    w=r;const cid='c'+id.slice(0,8)+Date.now().toString(36);out.notes[cid]={text:l.text,updated:l.updated,conflict:1};conflicts++;
+   }else w=r.updated>l.updated?r:l;
+  }else w=r||l;
+  const d=out.deleted[id];
+  if(d&&d>=w.updated)continue;
+  if(d)delete out.deleted[id];
+  out.notes[id]={text:w.text,updated:w.updated,...(w.conflict?{conflict:1}:{})};
+ }
+ const old=Date.now()-TOMB_DAYS*864e5;
+ for(const [id,ts] of Object.entries(out.deleted))if(ts<old||out.notes[id])delete out.deleted[id];
+ return {merged:out,conflicts};
+}
+function applyMerged(m,snap,tsnap){
+ let pulled=0;
+ for(const id of Object.keys(notes)){
+  const n=notes[id];if(n.sample)continue;
+  if((n.updated||0)!==snap[id]){syncAgain=true;continue}
+  if(!m.notes[id]){delete notes[id];pulled++}
+ }
+ for(const [id,r] of Object.entries(m.notes)){
+  const n=notes[id];
+  if(n&&!n.sample&&(n.updated||0)!==snap[id]){syncAgain=true;continue}
+  if(!n||n.text!==r.text||n.conflict!==r.conflict){pulled++;notes[id]={...r,...(n&&n.dirty?{dirty:true}:{})}}
+  else n.updated=r.updated;
+ }
+ if(Object.keys(m.notes).length)for(const id of Object.keys(notes))if(notes[id].sample)delete notes[id];
+ for(const id of Object.keys(tomb))if(tomb[id]!==tsnap[id])syncAgain=true;
+ tomb={...m.deleted,...Object.fromEntries(Object.entries(tomb).filter(([id,ts])=>ts!==tsnap[id]))};
+ if(!notes[active]){const r=Object.keys(notes).sort((a,b)=>notes[b].updated-notes[a].updated);if(r.length)open(r[0]);else{active=null;ed.value='';render()}}
+ else if(ed.value!==notes[active].text){const a=ed.selectionStart,b=ed.selectionEnd;ed.value=notes[active].text;ed.setSelectionRange(Math.min(a,ed.value.length),Math.min(b,ed.value.length));render()}
+ drawList();saveLocal();return pulled;
+}
+function syncNow(){
+ const c=readSync();if(!c)return Promise.resolve(false);
+ if(syncing){syncAgain=true;return syncing}
+ sync={...sync,st:'busy'};drawSync();
+ syncing=(async()=>{
+  try{
+   const snap={},local={};
+   for(const [id,n] of Object.entries(notes)){snap[id]=n.updated||0;if(!n.sample)local[id]={text:n.text,updated:n.updated||0,...(n.conflict?{conflict:1}:{})}}
+   const tsnap={...tomb};
+   const remote=await gistRead(c);
+   const {merged,conflicts}=mergeDrafts(remote,local,tsnap,c.base||{});
+   if(canon(merged)!==canon(remote))await gh('/gists/'+c.gistId,c.token,{method:'PATCH',body:JSON.stringify(gistBody(merged))});
+   const pulled=applyMerged(merged,snap,tsnap);
+   const cur=readSync();if(cur&&cur.gistId===c.gistId){cur.base=Object.fromEntries(Object.entries(merged.notes).map(([i,n])=>[i,n.updated]));writeSync(cur)}
+   sync={st:'ok',at:Date.now(),err:'',pulled,conflicts};
+  }catch(e){sync={st:'error',at:Date.now(),err:e&&e.message||String(e)}}
+  syncing=null;drawSync();
+  if(syncAgain){syncAgain=false;syncSoon(500)}
+  return true;
+ })();
+ return syncing;
+}
+async function connectSync(token){
+ token=(token||'').trim();if(!token)return;
+ sync={st:'busy',at:0,err:''};drawSync();
+ try{
+  let g=null;
+  for(let page=1;page<=5&&!g;page++){const list=await gh('/gists?per_page=100&page='+page,token);g=list.find(x=>x.files&&x.files[GF]);if(list.length<100)break}
+  if(!g)g=await gh('/gists',token,{method:'POST',body:JSON.stringify({public:false,description:'Mathpad drafts (synced by pyouss.github.io/mathpad)',...gistBody({notes:{},deleted:{}})})});
+  writeSync({token,gistId:g.id,base:{}});
+ }catch(e){sync={st:'error',at:Date.now(),err:e&&e.message||String(e)};drawSync();return}
+ await syncNow();
+}
+function drawSync(){
+ const c=readSync(),b=$('sy'),p=$('syb');if(!b)return;
+ b.textContent=!c?'Sync':sync.st==='busy'?'Syncing…':sync.st==='error'?'Sync failed':sync.st==='ok'?'Synced':'Sync';
+ b.classList.toggle('bad',!!c&&sync.st==='error');
+ if(!c){
+  p.innerHTML=`<p>Keep the same drafts on every device through a secret GitHub Gist.</p>
+  <ol><li><a href="https://github.com/settings/tokens/new?scopes=gist&description=Mathpad%20sync" target="_blank" rel="noopener">Create a GitHub token</a> with only the <b>gist</b> box ticked.</li>
+  <li>Paste it below, on each device. It stays in this browser and only reads and writes your gists.</li></ol>
+  <div class="row"><input id="tok" type="password" placeholder="ghp_…" autocomplete="off" aria-label="GitHub token"><button id="tokc" class="pri">Link this device</button></div>
+  ${sync.st==='busy'?'<p>Linking…</p>':sync.st==='error'?`<p class="err">Could not link: ${esc(sync.err)}</p>`:''}`;
+  return;
+ }
+ const line=sync.st==='busy'?'Syncing…':sync.st==='error'?`<span class="err">Last sync failed: ${esc(sync.err)}</span>`:sync.st==='ok'?`Last sync ${esc(new Date(sync.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))}${sync.pulled?' · '+sync.pulled+' change'+(sync.pulled===1?'':'s')+' received':''}${sync.conflicts?' · <b>'+sync.conflicts+' conflict cop'+(sync.conflicts===1?'y':'ies')+'</b> kept (edited on two devices)':''}.`:'Not synced yet.';
+ p.innerHTML=`<p>This device is linked to gist <a href="https://gist.github.com/${esc(c.gistId)}" target="_blank" rel="noopener">${esc(c.gistId.slice(0,7))}</a>. Drafts sync when you open Mathpad, a few seconds after you stop typing, and when you come back to the tab.</p>
+ <p>${line}</p><div class="row"><button id="syn" class="pri">Sync now</button><button id="syo">Unlink this device</button></div>`;
+}
+$('sy').onclick=()=>{const p=$('syncp');p.hidden=!p.hidden;if(!p.hidden){drawSync();$('tok')?.focus()}};
+$('syx').onclick=()=>{$('syncp').hidden=true};
+$('syncp').addEventListener('click',e=>{
+ const id=e.target.id;
+ if(id==='tokc')connectSync($('tok').value);
+ if(id==='syn')syncNow();
+ if(id==='syo'){writeSync(null);sync={st:'idle',at:0,err:''};drawSync()}
+});
+$('syncp').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tok')connectSync(e.target.value)});
+addEventListener('focus',()=>syncSoon(200));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncSoon(200)});
+setInterval(()=>{if(document.visibilityState==='visible')syncSoon(0)},120000);
 
 /* ---------- boot ---------- */
 function boot(hot){
@@ -348,6 +474,7 @@ function boot(hot){
  open(active);setView('ed');drawHelp();setStatus('Saved in this browser',false);
  window.claude?.hot?.snapshot?.(()=>({active,text:ed.value}));
  connect();
+ if(!window.claude?.use){$('sy').hidden=false;drawSync();syncNow()}
 }
 async function connect(){
  if(!window.claude?.use){let ok=false;try{localStorage.setItem(LS+'.t','1');localStorage.removeItem(LS+'.t');ok=true}catch{}

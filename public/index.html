@@ -16,6 +16,7 @@
  <h1><b>x</b>Mathpad</h1>
  <span id="status" class="warn">Loading…</span>
  <span id="tabs"><button id="tEd">Edit</button><button id="tPv">Preview</button></span>
+ <button id="sy" hidden title="Sync drafts across devices">Sync</button>
  <button id="hb" title="Snippets and shortcuts">Snippets</button>
  <button id="nw" class="pri" title="New draft (Alt+N)">+ New</button>
  <claude-header></claude-header>
@@ -38,6 +39,10 @@
  </section>
 </main>
 <div id="pop" hidden></div>
+<div id="syncp" class="panel" hidden role="dialog" aria-label="Sync">
+ <div style="display:flex;align-items:start;gap:8px"><h2 style="flex:1">Sync across devices</h2><button id="syx" aria-label="Close">✕</button></div>
+ <div id="syb"></div>
+</div>
 <div id="help" hidden role="dialog" aria-label="Snippets">
  <div style="display:flex;align-items:start;gap:8px"><div style="flex:1"><h2>Snippets</h2><p>Type the trigger, press <span class="kbd">Tab</span>. Press <span class="kbd">Tab</span> again to jump to the next empty <code>{}</code> or out of the braces.</p></div><button id="hx" aria-label="Close">✕</button></div>
  <div class="g" id="sg"></div>

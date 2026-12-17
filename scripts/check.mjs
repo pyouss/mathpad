@@ -17,9 +17,10 @@ const pick = (a, b) => {
   return js.slice(i, j);
 };
 let src = pick('const esc=', '/* ---------- macros') + pick('const MAC=', 'const MEX') +
-  pick('const cache', 'let raf') + pick('const SAMPLE=', 'function titleOf');
+  pick('const cache', 'let raf') + pick('const SAMPLE=', 'function titleOf') +
+  'const TOMB_DAYS=90;' + pick('function mergeDrafts', 'function applyMerged');
 src = src.replace(/\b(?:const|let) (esc|MAC|cache|MRE|SAMPLE|THM|UPRIGHT|ENVS|LRE|LABELS)=/g, 'globalThis.$1=')
-  .replace(/function (tex|render|rows|numberEq)\(/g, 'globalThis.$1=function(');
+  .replace(/function (tex|render|rows|numberEq|mergeDrafts)\(/g, 'globalThis.$1=function(');
 const warn = { textContent: '' };
 globalThis.$ = () => warn;
 globalThis.ed = { value: '' };
@@ -83,6 +84,23 @@ eq('refs: code left alone', r.h.includes('<code>\\ref{e:a}</code>'), true);
 const d = run('Price $5 and $6, ok.\n$$a\\label{x}$$\n$$b\\label{x}$$');
 eq('dollars: plain prices are not math', d.h.includes('Price $5 and $6'), true);
 eq('duplicate label warning', d.warn, 'Duplicate label: x');
+
+// 4. Gist sync merge rules.
+const N = (text, updated, extra = {}) => ({ text, updated, ...extra });
+const t0 = Date.now();
+let m = mergeDrafts({ notes: { a: N('old', t0) }, deleted: {} }, { a: N('new', t0 + 5) }, {}, { a: t0 });
+eq('sync: newest edit wins', m.merged.notes.a.text, 'new');
+m = mergeDrafts({ notes: { a: N('x', t0) }, deleted: {} }, {}, { a: t0 + 1 }, {});
+eq('sync: local deletion removes the draft', [Object.keys(m.merged.notes), Object.keys(m.merged.deleted)], [[], ['a']]);
+m = mergeDrafts({ notes: { a: N('edited later', t0 + 9) }, deleted: {} }, {}, { a: t0 + 1 }, {});
+eq('sync: edit after deletion brings the draft back', [m.merged.notes.a?.text, Object.keys(m.merged.deleted)], ['edited later', []]);
+m = mergeDrafts({ notes: { a: N('phone', t0 + 4) }, deleted: {} }, { a: N('laptop', t0 + 3) }, {}, { a: t0 });
+const copies = Object.values(m.merged.notes).filter(n => n.conflict).map(n => n.text);
+eq('sync: edits on two devices keep both', [m.conflicts, m.merged.notes.a.text, copies], [1, 'phone', ['laptop']]);
+m = mergeDrafts({ notes: { c: N('same', t0, { conflict: 1 }) }, deleted: {} }, { c: N('same', t0, { conflict: 1 }) }, {}, { c: t0 });
+eq('sync: conflict-copy flag survives a plain sync', m.merged.notes.c.conflict, 1);
+m = mergeDrafts({ notes: {}, deleted: { z: t0 - 100 * 864e5 } }, {}, {}, {});
+eq('sync: tombstones older than 90 days are dropped', m.merged.deleted, {});
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall checks passed');

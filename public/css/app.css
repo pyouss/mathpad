@@ -95,3 +95,8 @@ linear-gradient(var(--grid) 1px,transparent 1px) 0 18px/100% 25.5px local,var(--
  #pv{padding:16px}
 }
 @media(prefers-reduced-motion:reduce){aside{transition:none}}
+#syncp{position:fixed;inset:auto 14px 14px auto;width:min(460px,calc(100vw - 28px));background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.25);padding:16px 18px;z-index:21;font-size:15px}
+#syncp[hidden]{display:none}#syncp h2{margin:0;font-size:20px}#syncp ol{padding-inline-start:20px}#syncp a{color:var(--acc)}
+#syncp .row{display:flex;gap:8px;flex-wrap:wrap}#syncp input{flex:1;min-width:12em;font:inherit;font-size:16px;padding:0 10px;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#syncp .err{color:var(--red)}
+#sy.bad{border-color:var(--red);color:var(--red)}
